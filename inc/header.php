@@ -18,7 +18,7 @@
   <a href="scores.php">Puanlar</a>
   <?php if (is_admin()): ?><a href="users.php">Kullanıcılar</a><?php endif; ?>
   <span class="spacer"></span>
-  <span class="muted"><?= e($u['name']) ?><?= $u['role'] === 'admin' ? ' (admin)' : '' ?></span>
+  <a href="profile.php" title="Şifremi değiştir"><?= e($u['name']) ?><?= $u['role'] === 'admin' ? ' (admin)' : '' ?></a>
   <a href="logout.php">Çıkış</a>
 </nav>
 <?php endif; ?>
