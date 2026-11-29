@@ -85,3 +85,11 @@ CREATE TABLE IF NOT EXISTS task_activity (
   FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Idempotency: aynı formun tekrar gönderilmesini engelleyen tek kullanımlık anahtarlar
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  idem_key CHAR(32) PRIMARY KEY,
+  result_url VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

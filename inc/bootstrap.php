@@ -48,6 +48,12 @@ function task_code(int $id): string
 
 function redirect(string $url): never
 {
+    // İşlem başarıyla bitti: anahtarı sonucuyla birlikte kaydet (tekrar gelirse aynı yere yönlendirilir)
+    if (!empty($GLOBALS['idem_key'])) {
+        $GLOBALS['pdo']->prepare('UPDATE idempotency_keys SET result_url = ? WHERE idem_key = ?')
+            ->execute([$url, $GLOBALS['idem_key']]);
+        $GLOBALS['idem_key'] = null;
+    }
     header('Location: ' . $url);
     exit;
 }
@@ -73,7 +79,70 @@ function csrf_token(): string
 
 function csrf_field(): string
 {
-    return '<input type="hidden" name="csrf" value="' . csrf_token() . '">';
+    // Her form gösterimine tek kullanımlık bir idempotency anahtarı eklenir
+    return '<input type="hidden" name="csrf" value="' . csrf_token() . '">'
+        . '<input type="hidden" name="idem" value="' . bin2hex(random_bytes(16)) . '">';
+}
+
+/**
+ * Aynı form birden çok kez gönderilirse (çift tıklama, yenileme, ağ tekrarı)
+ * işlem yalnızca bir kez yapılır. Anahtar PRIMARY KEY olduğu için eşzamanlı
+ * isteklerde bile yalnızca biri INSERT edebilir.
+ */
+function check_idempotency(PDO $pdo): void
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') return;
+
+    $key = (string)($_POST['idem'] ?? '');
+    if (!preg_match('/^[0-9a-f]{32}$/', $key)) {
+        http_response_code(400);
+        exit('Geçersiz form isteği. Sayfayı yenileyip tekrar deneyin.');
+    }
+
+    $insert = function () use ($pdo, $key) {
+        $st = $pdo->prepare('INSERT IGNORE INTO idempotency_keys (idem_key) VALUES (?)');
+        $st->execute([$key]);
+        return $st;
+    };
+    try {
+        $st = $insert();
+    } catch (PDOException $e) {
+        // Eski kurulumlarda tablo yoksa oluştur
+        $pdo->exec("CREATE TABLE IF NOT EXISTS idempotency_keys (
+            idem_key CHAR(32) PRIMARY KEY,
+            result_url VARCHAR(255) NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $st = $insert();
+    }
+
+    if ($st->rowCount() === 0) {
+        // Bu anahtar zaten kullanılmış: işlemi tekrar yapma, ilk sonucun sayfasına dön
+        $r = $pdo->prepare('SELECT result_url FROM idempotency_keys WHERE idem_key = ?');
+        $r->execute([$key]);
+        $url = $r->fetchColumn() ?: ($_SERVER['REQUEST_URI'] ?? 'index.php');
+        if (empty($_SESSION['flash'])) {
+            flash('Bu form zaten gönderildi; işlem tekrar yapılmadı.');
+        }
+        header('Location: ' . $url, true, 303);
+        exit;
+    }
+
+    $GLOBALS['idem_key'] = $key;
+
+    // İstek başarıyla yönlendirmeyle bitmediyse (ör. doğrulama hatası) anahtarı serbest bırak,
+    // böylece kullanıcı formu düzeltip aynı sayfadan tekrar gönderebilir.
+    register_shutdown_function(function () use ($pdo, $key) {
+        if (($GLOBALS['idem_key'] ?? null) === $key) {
+            $pdo->prepare('DELETE FROM idempotency_keys WHERE idem_key = ? AND result_url IS NULL')->execute([$key]);
+        }
+    });
+
+    // Ara sıra 1 günden eski anahtarları temizle
+    if (random_int(1, 100) === 1) {
+        $pdo->exec('DELETE FROM idempotency_keys WHERE created_at < NOW() - INTERVAL 1 DAY');
+    }
 }
 
 function check_csrf(): void
@@ -131,3 +200,4 @@ function stars(?int $n): string
 }
 
 check_csrf();
+check_idempotency($pdo);
