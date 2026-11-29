@@ -26,6 +26,9 @@ jobs:
             file_put_contents("config.local.php", "<?php\nreturn " . var_export($c, true) . ";\n");
           '
 
+      - name: Şemayı korumalı klasöre kopyala
+        run: cp database.sql inc/schema.sql
+
       - name: FTP ile yükle
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:

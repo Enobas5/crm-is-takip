@@ -23,6 +23,15 @@ try {
     exit('Veritabanına bağlanılamadı. config.local.php ayarlarını kontrol edin.');
 }
 
+// Tablolar yoksa şemayı otomatik kur (canlıda inc/schema.sql, yerelde database.sql)
+if (!$pdo->query("SHOW TABLES LIKE 'users'")->fetch()) {
+    $schemaFile = file_exists(__DIR__ . '/schema.sql') ? __DIR__ . '/schema.sql' : $root . '/database.sql';
+    $sql = preg_replace('/^--.*$/m', '', (string)file_get_contents($schemaFile));
+    foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) {
+        $pdo->exec($stmt);
+    }
+}
+
 const STATUSES = ['acik' => 'Açık', 'devam' => 'Devam ediyor', 'incelemede' => 'İncelemede', 'tamamlandi' => 'Tamamlandı'];
 const PRIORITIES = ['dusuk' => 'Düşük', 'orta' => 'Orta', 'yuksek' => 'Yüksek', 'acil' => 'Acil'];
 const PROJECT_STATUSES = ['aktif' => 'Aktif', 'beklemede' => 'Beklemede', 'tamamlandi' => 'Tamamlandı'];
